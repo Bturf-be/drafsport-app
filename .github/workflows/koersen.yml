@@ -1,0 +1,23 @@
+name: Koersen ophalen
+
+on:
+  schedule:
+    - cron: "17 5,15 * * *"   # elke dag om 6.17 en 16.17 uur (Belgische wintertijd)
+  workflow_dispatch: {}        # ook met de hand te starten via Actions > Run workflow
+
+jobs:
+  ophalen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: robot/requirements.txt
+      - run: pip install -r robot/requirements.txt
+      - run: python robot/koersen.py
+        env:
+          SUPABASE_URL: https://mekwcgusgyyyypasdyqx.supabase.co
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
