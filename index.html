@@ -143,7 +143,7 @@ if(r.error)return $('lmsg').textContent=r.error.message==='Invalid login credent
 if(signup&&!r.data.session)$('lmsg').textContent='Bijna klaar: open de bevestigingsmail en klik op de link. Meld je daarna hier aan.'};
 $('out').onclick=()=>sb.auth.signOut();
 async function setUser(u){user=u;$('login').hidden=!!u;$('main').hidden=!u;$('nav').hidden=!u;$('out').hidden=!u;if(!u){$('sub').textContent='Je paarden, vaccins, trainingen en koersen';return}
-const c=await sb.rpc('claim_import').catch(()=>({}));if(c.data>0)say(c.data+' paarden overgenomen uit de import.');await load()}
+let c={};try{c=await sb.rpc('claim_import')}catch{}if(c.data>0)say(c.data+' paarden overgenomen uit de import.');try{await load()}catch(x){say('Laden mislukt: '+x.message)}}
 let first=true;
 sb.auth.onAuthStateChange((_,s)=>{const u=s?.user||null;if(first||(u&&u.id)!==(user&&user.id)){first=false;setTimeout(()=>setUser(u),0)}});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
