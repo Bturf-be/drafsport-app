@@ -165,7 +165,7 @@ def belgie():
                         continue
                     off = len(td) - len(kol)
                     val = lambda naam: td[kol.index(naam) + off] if naam in kol and 0 <= kol.index(naam) + off < len(td) else None
-                    deel.append({"nummer": int(td[0]) if off > 0 and td[0].isdigit() else None, "paard_naam": a.get_text(" ", strip=True),
+                    deel.append({"nummer": int(td[0]) if td[0].isdigit() else None, "paard_naam": a.get_text(" ", strip=True),
                                  "menner": val("jockey"), "eigenaar": val("eigenaar"), "afstand": int(getal((val("afstand") or "").replace("m", "")) or 0) or None,
                                  "extra": " · ".join(x for x in [val("beslag") and "beslag " + val("beslag"), val("prestatie")] if x) or None})
                 bewaar_start(f"be-{code}-{dag}-{kaart['id']}", deel, uur, int(afst.group(1)) if afst else None)
