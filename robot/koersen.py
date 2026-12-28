@@ -219,9 +219,10 @@ def duitsland():
                 if not tabel:
                     continue
                 rijen = [[c.get_text(" ", strip=True) for c in tr.find_all(["td", "th"])] for tr in tabel.find_all("tr")]
-                hoofd = next((r for r in rijen if len(r) >= 8 and re.match(r"[A-Z]{2}\d{4}", r[0])), None)
+                hoofd = next((r for r in rijen if len(r) >= 8 and re.match(r"([A-Z]{2}\d{4}|FSP\d*)$", r[0])), None)
                 if not hoofd:
-                    continue  # proef- en kwalificatielopen overslaan
+                    continue
+                kwal = hoofd[0].startswith("FSP")
                 nr, dot, alt_s, alt_h, kz, gws, start, dist = hoofd[:8]
                 zusatz = hoofd[8] if len(hoofd) > 8 else ""
                 rest = " ".join(" ".join(r) for r in rijen if r is not hoofd)
@@ -241,10 +242,10 @@ def duitsland():
                 prijs = re.search(r"Rennpreisaufteilung:\s*(\d+)", rest)
                 sg = re.search(r"Startgeld:\s*([\d.,]+)", rest)
                 zul = re.findall(r"\d+ m (?:Zulage|Bandvorteil)[^|]*?Euro", rest)
-                noot = [x for x in [titel, "Bandenstart" if start.strip() == "B" else "", " ".join(zul), voet, dagnoot] if x]
+                noot = [x for x in ["kwalificatie (open voor elk paard)" if kwal else "", titel, "Bandenstart" if start.strip() == "B" else "", " ".join(zul), voet, dagnoot] if x]
                 uit.append({
                     "id": f"de-{code}-{dag}-{nr}", "land": "DE", "baan": baan, "datum": d.isoformat(),
-                    "sluiting": sluiting, "naam": nr + (" (PMU)" if "PMU" in (kz + titel) else ""),
+                    "sluiting": sluiting, "naam": ("Qualifikation / Probelauf (" + nr + ")") if kwal else nr + (" (PMU)" if "PMU" in (kz + titel) else ""),
                     "afstand": int(getal(dist.replace("m", "")) or 0) or None,
                     "leeftijd_min": min(x for x in [smin, hmin] if x) if (smin or hmin) else None,
                     "leeftijd_max": hmax, "leeftijd_max_merrie": smax if smax != hmax else None,
