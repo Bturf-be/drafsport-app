@@ -16,6 +16,7 @@ import os
 import re
 import sys
 import time
+import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -27,6 +28,8 @@ BERLIJN = ZoneInfo("Europe/Berlin")
 AMSTERDAM = ZoneInfo("Europe/Amsterdam")
 VANDAAG = datetime.now(BRUSSEL).date()
 HDR = {"User-Agent": "Drafsport-app koersenrobot (contact: github.com/Bturf-be/drafsport-app)"}
+STARTS = []   # startlijsten van koersen waarin een paard uit de app loopt
+KNOWN = set()  # genormaliseerde namen van de paarden in de app
 S = requests.Session()
 S.headers.update(HDR)
 
@@ -44,6 +47,26 @@ def get(url, binary=False):
             print(f"  ! {url}: {e}", file=sys.stderr)
             time.sleep(3 * (poging + 1))
     return None
+
+
+def norm(naam):
+    t = unicodedata.normalize("NFKD", str(naam or "")).encode("ascii", "ignore").decode().lower()
+    t = re.sub(r"\([^)]*\)", " ", t)
+    return re.sub(r"[^a-z0-9]+", "", t)
+
+
+def bewaar_start(koers, rijen, uur=None, afstand=None):
+    if not any(norm(x["paard_naam"]) in KNOWN for x in rijen):
+        return False
+    gezien = set()
+    for x in rijen:
+        if x["paard_naam"] in gezien:
+            continue
+        gezien.add(x["paard_naam"])
+        STARTS.append({"koers": koers, "nummer": x.get("nummer"), "paard_naam": x["paard_naam"], "menner": x.get("menner"),
+                       "winsom": x.get("winsom"), "uur": uur, "afstand": x.get("afstand") or afstand,
+                       "eigenaar": x.get("eigenaar"), "trainer": x.get("trainer"), "extra": x.get("extra")})
+    return True
 
 
 def getal(s):
@@ -131,6 +154,21 @@ def belgie():
                 "Trotteurs Français" if "Paarden TF" in defi else "",
                 ("recul: " + velden["Voorwaarden recul"]) if velden.get("Voorwaarden recul") else "",
             ] if x]
+            tabel = kaart.find("table")
+            if tabel:
+                kol = [th.get_text(" ", strip=True).lower() for th in tabel.select("thead th")]
+                deel = []
+                for tr in tabel.select("tbody tr"):
+                    td = [c.get_text(" ", strip=True) for c in tr.find_all("td")]
+                    a = tr.find("a", href=re.compile(r"horses/"))
+                    if not td or not a:
+                        continue
+                    off = len(td) - len(kol)
+                    val = lambda naam: td[kol.index(naam) + off] if naam in kol and 0 <= kol.index(naam) + off < len(td) else None
+                    deel.append({"nummer": int(td[0]) if off > 0 and td[0].isdigit() else None, "paard_naam": a.get_text(" ", strip=True),
+                                 "menner": val("jockey"), "eigenaar": val("eigenaar"), "afstand": int(getal((val("afstand") or "").replace("m", "")) or 0) or None,
+                                 "extra": " · ".join(x for x in [val("beslag") and "beslag " + val("beslag"), val("prestatie")] if x) or None})
+                bewaar_start(f"be-{code}-{dag}-{kaart['id']}", deel, uur, int(afst.group(1)) if afst else None)
             uit.append({
                 "id": f"be-{code}-{dag}-{kaart['id']}", "land": "BE", "baan": baan, "datum": dag,
                 "sluiting": sluiting, "naam": (uur + " " if uur else "") + naam,
@@ -216,6 +254,50 @@ def duitsland():
                     "opmerking": "; ".join(noot)[:1500] or None, "bron": url,
                     "nationaliteit": "FR" if kz.strip() == "TF" or "Trotteur" in titel else None,
                 })
+    return uit
+
+
+def duitsland_starters():
+    home = get("https://www.hvtonline.de/") or ""
+    uit = []
+    for code, dag in sorted(set(re.findall(r"/([a-z]{2})/starter/(\d{8})/", home))):
+        d = datetime.strptime(dag, "%Y%m%d").date()
+        if d < VANDAAG or code not in BANEN_DE:
+            continue
+        url = f"https://www.hvtonline.de/{code}/starter/{dag}/"
+        html = get(url)
+        if not html:
+            continue
+        s = BeautifulSoup(html, "html.parser")
+        for tb in s.select("table.ksttable"):
+            blok = tb.parent.parent if tb.parent else None
+            if not blok:
+                continue
+            delen = [c.get_text(" ", strip=True) for c in blok.find_all(recursive=False) if not c.find("table")]
+            kop = delen[0] if delen else ""
+            m = re.match(r"\s*(\S+?)\s*(\d{1,2}:\d{2})\s*Uhr", kop)
+            if not m or not m.group(1).isdigit():
+                continue  # proeflopen overslaan
+            nr, uur = m.group(1), m.group(2)
+            info = delen[1] if len(delen) > 1 else ""
+            titel = re.split(r"Dotierung:|Distanz:", info)[0].strip()
+            dist = re.search(r"Distanz:\s*([\d.]+)\s*m", info)
+            gws = re.search(r"Startsumme:\s*(.+?)(?:$|Sieg)", info)
+            deel = []
+            for tr in tb.find_all("tr"):
+                td = [c.get_text(" ", strip=True) for c in tr.find_all("td")]
+                if len(td) < 5 or not td[0].isdigit():
+                    continue
+                deel.append({"nummer": int(td[0]), "paard_naam": td[1], "menner": td[4], "winsom": getal(td[5]) if len(td) > 5 else None,
+                             "extra": " · ".join(x for x in [td[2], td[3] and "record " + td[3]] if x)})
+            kid = f"des-{code}-{dag}-{nr}"
+            if bewaar_start(kid, deel, uur, int(getal(dist.group(1)) or 0) if dist else None):
+                uit.append({"id": kid, "land": "DE", "baan": BANEN_DE[code], "datum": d.isoformat(), "sluiting": None,
+                            "naam": f"R{nr} {titel}"[:200], "afstand": int(getal(dist.group(1)) or 0) if dist else None,
+                            "leeftijd_min": None, "leeftijd_max": None, "leeftijd_max_merrie": None, "geslacht": None,
+                            "winsom_min": None, "winsom_max": None, "prijs_winnaar": None, "startgeld": None,
+                            "opmerking": ("startlijst; Startsumme " + gws.group(1).strip()) if gws else "startlijst",
+                            "bron": url, "nationaliteit": None})
     return uit
 
 
@@ -336,7 +418,16 @@ def opslaan(rijen, land, begin):
 def main():
     begin = datetime.now(timezone.utc).isoformat()
     fouten = 0
-    for land, f in [("BE", belgie), ("NL", nederland), ("DE", duitsland)]:
+    url = os.environ.get("SUPABASE_URL", "https://mekwcgusgyyyypasdyqx.supabase.co").rstrip("/")
+    sleutel = os.environ.get("SUPABASE_SECRET_KEY")
+    h = {"apikey": sleutel or "", "Content-Type": "application/json"}
+    if sleutel:
+        r = requests.get(f"{url}/rest/v1/paarden", headers=h, params={"select": "naam"}, timeout=60)
+        KNOWN.update(norm(x["naam"]) for x in (r.json() if r.ok else []) if x.get("naam"))
+    else:
+        KNOWN.update(norm(x) for x in os.environ.get("PROEF_PAARDEN", "").split(",") if x)
+    print(f"{len(KNOWN)} paarden uit de app")
+    for land, f in [("BE", belgie), ("NL", nederland), ("DE", lambda: duitsland() + duitsland_starters())]:
         print(f"{land} ophalen…")
         try:
             rijen = f()
@@ -354,6 +445,21 @@ def main():
             fouten += 1
             continue
         opslaan(uniek, land, begin)
+    # startlijsten van de eigen paarden
+    print(f"Startlijsten: {len(STARTS)} deelnemers in {len(set(x['koers'] for x in STARTS))} koersen")
+    if sleutel and STARTS:
+        ids = sorted(set(x["koers"] for x in STARTS))
+        for i in range(0, len(ids), 50):
+            requests.delete(f"{url}/rest/v1/startlijsten", headers=h, timeout=60, params={"koers": "in.(" + ",".join(ids[i:i + 50]) + ")"})
+        r = requests.post(f"{url}/rest/v1/startlijsten", headers={**h, "Prefer": "return=minimal"}, data=json.dumps(STARTS), timeout=60)
+        if r.status_code >= 300:
+            print(f"  ! startlijsten: {r.status_code} {r.text[:300]}", file=sys.stderr)
+    for x in STARTS[:5]:
+        print("   ", x["koers"], x["nummer"], x["paard_naam"], x["menner"], x["uur"])
+    # oude koersen (meer dan een week voorbij) opruimen
+    if sleutel:
+        requests.delete(f"{url}/rest/v1/koersen", headers=h, timeout=60,
+                        params={"datum": f"lt.{(VANDAAG - timedelta(days=7)).isoformat()}"})
     if fouten == 3:
         raise SystemExit("Geen enkel land gelukt")
 
