@@ -127,6 +127,7 @@ def belgie():
                 "amateurs" if re.search(r"amateur", defi + naam, re.I) else "",
                 "monté" if defi.lower().startswith("bereden") else "",
                 "kwalificatiekoers" if "Kwalificatie" in defi else "",
+                "nationaal: alleen Belgische paarden" if re.search(r"(^|-)\s*Nationaal\s*(-|$)", defi) else "",
                 "Trotteurs Français" if "Paarden TF" in defi else "",
                 ("recul: " + velden["Voorwaarden recul"]) if velden.get("Voorwaarden recul") else "",
             ] if x]
@@ -140,6 +141,7 @@ def belgie():
                 "prijs_winnaar": getal(prijs.group(1)) if prijs else None, "startgeld": None,
                 "opmerking": "; ".join(noot) or None,
                 "bron": f"https://www.trotting.be/races/{code}/{dag}#{kaart['id']}",
+                "nationaliteit": "FR" if "Paarden TF" in defi else ("BE" if re.search(r"(^|-)\s*Nationaal\s*(-|$)", defi) else None),
             })
     return uit
 
@@ -212,6 +214,7 @@ def duitsland():
                     "prijs_winnaar": getal(prijs.group(1)) if prijs else None,
                     "startgeld": getal(sg.group(1)) if sg else None,
                     "opmerking": "; ".join(noot)[:1500] or None, "bron": url,
+                    "nationaliteit": "FR" if kz.strip() == "TF" or "Trotteur" in titel else None,
                 })
     return uit
 
@@ -304,7 +307,7 @@ def nederland():
                 "winsom_min": (wmin * 1000) if wmin else None, "winsom_max": (wmax * 1000) if wmax is not None else None,
                 "prijs_winnaar": None, "startgeld": None,
                 "opmerking": "; ".join(x for x in ["Trotteurs Français" if "TF" in nat else "", start.replace("mon", "monté"), dot] if x),
-                "bron": url, "_refs": refs,
+                "bron": url, "_refs": refs, "nationaliteit": "FR" if "TF" in nat else None,
             })
         afsluiten()
     return uit
