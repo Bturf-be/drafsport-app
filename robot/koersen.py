@@ -16,7 +16,7 @@ import os
 import re
 import sys
 import time
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import requests
@@ -38,7 +38,7 @@ def get(url, binary=False):
             if r.status_code == 404:
                 return None
             r.raise_for_status()
-            time.sleep(0.7)  # vriendelijk blijven voor de sites
+            time.sleep(0.5)  # vriendelijk blijven voor de sites
             return r.content if binary else r.text
         except requests.RequestException as e:
             print(f"  ! {url}: {e}", file=sys.stderr)
@@ -82,6 +82,13 @@ def belgie():
         tr = a.find_parent("tr")
         naam = tr.find("td").get_text(" ", strip=True) if tr and tr.find("td") else m.group(1)
         dagen[(m.group(1), m.group(2))] = naam
+    # de startpagina toont alleen de eerstvolgende dagen: ook de komende 4 weken nakijken
+    banen = {c: n for (c, _), n in dagen.items()} or {"HIPP0025": "Mons"}
+    banen.setdefault("HIPP0025", "Mons")
+    for code, naam in banen.items():
+        for i in range(29):
+            dag = (VANDAAG + timedelta(days=i)).isoformat()
+            dagen.setdefault((code, dag), naam)
     uit = []
     for (code, dag), baan in sorted(dagen.items(), key=lambda x: x[0][1]):
         d = date.fromisoformat(dag)
