@@ -69,7 +69,8 @@ const age=h=>new Date().getFullYear()-h.geboortejaar;
 function say(t,u){$('tt').textContent=t;undoF=u;$('undo').hidden=!u;$('toast').hidden=false;clearTimeout(tm);tm=setTimeout(()=>$('toast').hidden=true,7000)}
 $('undo').onclick=()=>{undoF?.();$('toast').hidden=true};
 const TB={paard:'paarden',zorg:'verzorging',train:'trainingen',reg:'registraties',taak:'taken',afspraak:'afspraken'};
-async function load(){const q=t=>sb.from(t).select('*');const[a,b,c,d,f,g,h,j,st]=await Promise.all([q('paarden'),q('verzorging'),q('trainingen'),q('registraties').order('datum',{ascending:false}),q('koersen').gte('datum',today()).order('datum').order('id'),q('taken').order('vervaldatum'),q('inschrijvingen'),q('afspraken').order('datum').order('uur'),q('startlijsten').order('nummer')]);
+async function alle(mk){let out=[];for(let o=0;;o+=1000){const x=await mk().range(o,o+999);if(x.error)return x;out=out.concat(x.data);if(x.data.length<1000)return{data:out}}}
+async function load(){const q=t=>sb.from(t).select('*');const[a,b,c,d,f,g,h,j,st]=await Promise.all([q('paarden'),q('verzorging'),q('trainingen'),q('registraties').order('datum',{ascending:false}),alle(()=>q('koersen').gte('datum',today()).order('datum').order('id')),q('taken').order('vervaldatum'),q('inschrijvingen'),q('afspraken').order('datum').order('uur'),q('startlijsten').order('nummer')]);
 const err=[a,b,c,d,f,g,h,j,st].find(x=>x.error);if(err)return say('Laden mislukt: '+err.error.message);
 P=a.data;C=b.data;T=c.data;R=d.data;K=f.data;Q=g.data;E=h.data;A=j.data;ST=st.data||[];draw()}
 async function save(k,o,id){const t=TB[k];const r=id?await sb.from(t).update(o).eq('id',id).select().single():await sb.from(t).insert(o).select().single();if(r.error){say('Bewaren mislukt: '+r.error.message);return null}await load();return r.data}
@@ -83,7 +84,8 @@ const crow=(c,nm)=>{const n=next(c);return`<li class="row">${n?due(days(n),+c.da
 const qrow=(t,nm)=>`<li class="row">${t.vervaldatum?due(days(t.vervaldatum),3):''}<div class="g"><b>${e(t.titel)}</b><br><span class="s">${nm&&t.paard?e(H(t.paard).naam)+', ':''}${e(t.categorie||'')}${t.vervaldatum?', '+fd(t.vervaldatum):''}</span></div><button data-a="qdone" data-i="${e(t.id)}">Afgerond</button><button data-a="edit" data-k="taak" data-i="${e(t.id)}">Wijzig</button></li>`;
 const LANDEN={BE:'België',NL:'Nederland',DE:'Duitsland',FR:'Frankrijk'};
 let LS;try{LS=JSON.parse(localStorage.getItem('landen'))}catch{}if(!Array.isArray(LS)||!LS.length)LS=['BE','NL','DE','FR'];
-const inLand=r=>LS.includes(r.land);
+const buitenland=r=>r.land==='FR'&&/^fr-9[79]\d\d-/.test(r.id||'');
+const inLand=r=>LS.includes(r.land)&&!buitenland(r);
 const chips=()=>`<div class="row" style="gap:8px;margin-block:4px 14px"><span class="s">Koersen in:</span>${Object.entries(LANDEN).map(([k,t])=>`<button class="tag" data-a="lt" data-l="${k}" aria-pressed="${LS.includes(k)}" title="${t}">${k}</button>`).join('')}</div>`;
 const TYPES=[['amateurs',/amateur|\bamat\b|am\/ac|AFNF|INAF|eigenaarrijder|gentlem/i],['leerlingen',/apprenti|\blads?\b|leerling|lehrling|nachwuchs|jonge menners|jeunes? drivers?|\(AP\)/i],['dames',/\bdames?\b|amazone|ladies|damen|lady|féminin/i],['monté',/monté|bereden|trabreiten|\bmon\b|\bmonte\b/i],['kwalificatie',/kwalificatie|qualifikation|probelauf|testes|testen/i]];
 const types=r=>{const t=(r.naam||'')+' '+(r.opmerking||'');return TYPES.filter(([,re])=>re.test(t)).map(([n])=>n)};
